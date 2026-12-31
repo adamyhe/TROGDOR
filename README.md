@@ -32,7 +32,34 @@ uv tool install git+https://github.com/adamyhe/TROGDOR.git
 
 ## Usage
 
-### Quick start
+### TROGDOR v2 (`trogdor v2`)
+
+`trogdor v2` runs the pan-eukaryotic `TROGDORv2` architecture (`CheriBlock1D` + dilated refinement + clade-specific heads + joint unstranded & stranded `+/-` TSS heads) at **4 bp resolution**, emitting both unstranded TRE peaks and PINTS-style strand-resolved `+/-` TSS and divergent-pair BEDs:
+
+```bash
+trogdor v2 \
+    -M path/to/TROGDORv2_unified.torch \
+    -p plus.bw -m minus.bw \
+    -o results/mysample \
+    --clade mammal --gzip -v
+```
+
+This writes:
+
+| File | Format / Description |
+| --- | --- |
+| `mysample.tre.bed[.gz]` | Unstranded TRE calls (`chrom, start, end, name, score, ., summit_bp`) |
+| `mysample.tss_unidirectional.bed[.gz]` | PINTS-style strand-resolved `+/-` TSS calls (`chrom, start, end, name, score, strand, summit_bp`) |
+| `mysample.tss_divergent.bed[.gz]` | Divergent TSS pairs (`chrom, start, end, name, score, ., minus_summit, plus_summit, nfr_bp`) |
+
+Optional `--save_bigwig` and `--save_stranded_bigwigs` also stream 4 bp probability bigWigs (`mysample.tre.prob.bw`, `mysample.{plus,minus}.prob.bw`).
+
+- **Clade heads (`--clade`)**: Use `mammal` (default; aliases: `human`, `mouse`, `rat`) for mammalian data, or `invertebrate` (aliases: `fly`, `worm`, `yeast`, `plant`, `nonmammal`) for non-mammalian eukaryotes.
+- **Fast inference defaults**: `chunk_size=262144 / crop_size=196608` (`32,768 bp` seam-free full receptive-field margin, `batch_size=8`), lossless empty-desert chunk skipping, background bigWig prefetching, fused Triton `CheriBlock1D` megakernel + static `torch.compile` with persistent cache (`~/.cache/trogdor/torchinductor`). Runs a full human genome (`hg38`) in ~2.2 min on an L40S (~1 min on H100) using `~0.67 GB` VRAM. Pass `--no_compile` to disable Inductor compilation.
+- **Hardware compatibility**: `--dtype auto` enables native `bf16` on Ampere+ (`sm_80+`) and `fp32` on Volta/Turing/Pascal/CPU/MPS; Triton kernels automatically fall back to pure PyTorch on `< sm_70` (Pascal, under PyTorch ≤ 2.6) and CPU/MPS.
+- **Research & benchmark details**: See [`docs/v2_research_log.md`](docs/v2_research_log.md).
+
+### Quick start (TROGDOR v1)
 
 Run the full pipeline with a single command:
 
