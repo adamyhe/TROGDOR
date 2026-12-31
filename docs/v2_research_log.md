@@ -143,7 +143,56 @@ From `data/bench_nonmammal_all.tsv` (full genomes) and `data/bench_invertebrate_
 
 ---
 
-## 7. Artifact & Checkpoint Index
+## 7. External Validation, Cross-Protocol Concordance & Tree-of-Life Discovery (Locked Model)
+
+With **`models/TROGDORv2_unified.torch`** frozen (zero further model/threshold tuning), we built and ran a 67-row external benchmarking & discovery suite (`scripts/external_eval/`) enforcing strict zero-overlap against `data/dbnascent_cap_manifest.tsv` training conditions and covering four complementary regimes:
+
+### 7.1 Strictly Unseen Paired 5'-Cap Benchmarks (`paired_cap`, 26 datasets)
+Evaluated against independent `csRNANet` **`csRNA-seq`** (an assay TROGDORv2 never trained on), unseen ENCODE **`PRO-cap`**, and unseen **`nasti-critters`** targets. Across all **11/11** external datasets with companion `pydreg` peaks, `TROGDORv2_unified` wins unanimously on `W200_F1` (`+0.033` to `+0.131`), `W25_F1`, 16 bp `AUPRC` (**1.6–3.2× higher**), and summit localization (**1.6–3.2× sharper**):
+
+| Dataset (`eval_id`) | Organism / Biosample | Protocol → Target | Head | W200 F1 (`pydreg`) | W25 F1 (`pydreg`) | AUPRC (`pydreg`) | MedBp (`pydreg`) | Str `+/-` MedBp | Pred / True NFR |
+| :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `hs_hepg2_bouvy_groseq_csrna` | Human HepG2 *(clean)* | GRO-seq → csRNA-seq | `mam` | **0.6657** (`0.5837`) | **0.4968** (`0.4538`) | **0.6266** (`0.3013`) | **55.0** (`100.0`) | **37.0 bp** | `132 / 129 bp` |
+| `hs_a375_proseq_csrna` | Human A375 melanoma | PRO-seq → csRNA-seq | `mam` | **0.6582** (`0.6249`) | **0.5283** (`0.4500`) | **0.6138** (`0.2695`) | **40.0** (`75.0`) | **27.0 bp** | `104 / 126 bp` |
+| `hs_u2os_groseq_csrna` | Human U2OS osteosarcoma | GRO-seq → csRNA-seq | `mam` | **0.6115** (`0.5743`) | **0.4912** (`0.4272`) | **0.5895** (`0.2577`) | **50.0** (`88.0`) | **28.5 bp** | `124 / 121 bp` |
+| `hs_cd14_macrophage_groseq_csrna` | Human CD14+ macrophage | GRO-seq → csRNA-seq | `mam` | **0.5635** (`0.5030`) | **0.4343** (`0.3488`) | **0.5265** (`0.1646`) | **38.0** (`80.0`) | **26.0 bp** | `128 / 137 bp` |
+| `hs_nha_astrocyte_groseq_procap` | Primary human astrocyte | GRO-seq → PRO-cap | `mam` | **0.5030** (`0.4454`) | **0.4020** (`0.3240`) | **0.5071** (`0.2108`) | **46.0** (`99.0`) | **29.5 bp** | `124 / 133 bp` |
+| `hs_jurkat_chroseq_tcell_procap` | Jurkat (**Chu 2018 ChRO**) | **ChRO-seq** → T-cell* | `mam` | **0.5727** (`0.5336`) | **0.4699** (`0.3858`) | **0.5680** (`0.2884`) | **26.0** (`84.0`) | **22.5 bp** | `88 / 111 bp` |
+| `hs_jurkat_proseq_tcell_procap` | Jurkat (**Chu 2018 PRO**) | PRO-seq → T-cell* | `mam` | **0.5658** (`0.5188`) | **0.4528** (`0.4041`) | **0.5607** (`0.3151`) | **28.0** (`84.0`) | **26.0 bp** | `104 / 111 bp` |
+| `mm_gcb_groseq_procap` | Mouse germinal center B | GRO-seq → PRO-cap | `mam` | **0.6115** (`0.5552`) | **0.4772** (`0.4256`) | **0.5678** (`0.3562`) | **68.0** (`104.0`) | 72.0 bp | `136 / 118 bp` |
+| `mm_mesc_nelfb_0m_wt` → `60m_dtag` | **Chivu 2026 mESC NELF-B** | PRO-seq WT → **60m dTAG** | `mam` | 0.4841 → **0.4683** | 0.3963 → **0.3557** | 0.4631 → **0.4214** | 39.0 → **52.0** | 25.5 → **32.0** | `120 → 112 / 142` |
+| `dm_s2_nelf_rnai_procap` | ***D. mel* S2 NELF RNAi** | GRO-seq → WT PRO-cap | `inv` | **0.5220** (`0.3913`) | **0.3644** (`0.2659`) | **0.4062** (`0.1406`) | **40.0** (`75.0`) | **22.5 bp** | `124 / 89 bp` |
+| `zm_shoot_proseq_csrna` | **Maize (*Z. mays*, 2.1 Gb)** | PRO-seq → csRNA-seq | `inv` | **0.5483** (`mam: 0.530`) | **0.4051** | **0.2272** (`mam: 0.172`) | **21.0 bp** | **14.5 bp** | `136 / 149 bp` |
+| `at_seedling6d_groseq_csrna` | ***A. thaliana* 6d** *(unseen)* | GRO-seq → csRNA-seq | `inv` | **0.5119** (`mam: 0.473`) | **0.3448** | **0.2982** (`mam: 0.266`) | **30.0 bp** | **24.5 bp** | `140 / 158 bp` |
+| `sc_wt_proseq_procap` / `csrna` | ***S. cerevisiae* WT** *(unseen)* | PRO-seq → PRO-cap / csRNA | `inv` | **0.5793** / **0.6649** | **0.4027** / **0.4611** | **0.4218** / **0.4654** | 64.0 / 72.0 | 50.0 / 58.5 | `104 / 154–198` |
+
+*\*Proxy ENCODE primary T-cell PRO-cap (`ENCSR489FZB`).*
+
+**Key findings:**
+- **Zero-shot ChRO-seq transfer**: Chu et al. 2018 Jurkat ChRO-seq matches or slightly exceeds matched Jurkat PRO-seq on every metric (`26.0 bp` unstranded / `22.5 bp` stranded summit error), despite only 1 ChRO-seq library in training.
+- **Acute pause-loss robustness (mammals & invertebrates)**: Depleting NELF-B for 60 min in mESCs (`GSE223913`) reduces ranked `W200_F1` by only `-0.016` (`0.484 → 0.468`, stranded TSS error `25.5 → 32.0 bp`), and *D. melanogaster* S2 NELF-B/E RNAi beats `pydreg` by `+0.131` `W200_F1` with `22.5 bp` stranded error — proving TROGDORv2 reads underlying divergent initiation transitions rather than relying solely on a canonical pause peak.
+- **Cross-kingdom zero-shot validation of the `invertebrate` head**: On completely unseen plants (**2.1 Gb monocot maize** `14.5 bp` stranded error, *A. thaliana* `+0.039–0.046` `W200_F1`), yeast PRO-cap (`+0.029`), *C. elegans* young adult (`+0.058`), and *D. mel* NELF RNAi (`+0.031`, `22.5` vs `40.5 bp` stranded), the `invertebrate` head consistently outperforms the `mammal` head.
+
+### 7.2 Cross-Protocol Concordance, Solid-Tissue ChRO-seq & Tree-of-Life Discovery
+- **Chu et al. 2018 (`GSE117832`, `hg19`) 4-way Jurkat protocol concordance**:
+  - **PRO-seq vs. ChRO-seq**: 16 bp `bin_r = 0.9546`, `TRE Jaccard = 0.7580` (`92.2%` of PRO-seq calls recovered), `+/-` TSS Jaccard `0.735 / 0.733`, **median summit agreement = `8.0 bp`**.
+  - **PRO-seq vs. leChRO-seq (NoRNase / RNase-degraded)**: `bin_r = 0.9112 / 0.8971`, summit agreement `12.0 / 40.0 bp`; **`97.2%`** of RNase-treated leChRO-seq calls overlap NoRNase (`bin_r = 0.9265`).
+- **Solid-tissue & tumor ChRO-seq + unseen species (`discovery_chro`, 16 genomes with GTF validation)**:
+  - **Dog (*C. lupus familiaris*) ChRO-seq**: Normal spleen (`36,445` TREs, `76.0%` paired, `104 bp` NFR, `GTF MedBp 47.0 bp`), **splenic hemangiosarcoma tumor** (`43,922` TREs, `+7,477` tumor-gained TREs, `49.0 bp` GTF MedBp, normal-vs-tumor `bin_r = 0.8542`, shared summit agreement **`8.0 bp`**), embryonic gonad (`34,294` TREs, `54.0 bp` GTF MedBp).
+  - Unseen **horse liver ChRO-seq** (`22,167` TREs), **chimp/macaque CD4+ T cells** (`34.1k / 30.5k`), **cave myotis bat fibroblast** (`28,033`, **`33.0 bp` GTF MedBp**), **pig myocardium** (`15,404`, `47.0 bp`), **mouse adult forebrain** (`48,826`, `43.0 bp`), **cassava shoot** (`15,038` `inv`, `12.4%` paired, `79.5%` annotated promoters), and ***T. thermophila*** (`1,324`, `69.3%` annotated promoters).
+- **Chivu et al. 2026 (`GSE223913`) 11-species tree-of-life (`discovery_treeoflife`)**:
+  - Scoring both clade heads across jawless vertebrates (*P. marinus*) → sea urchin (*S. purpuratus*) → butterfly (*D. iulia*) → *D. pulex* → sea anemone (*N. vectensis*) → unicellular holozoans (*C. owczarzaki*, *S. arctica*, *C. fragrantissima*) → *D. discoideum* → prokaryotic outgroups (*H. mediterranei*, *E. coli*) reveals strong clade-head specialization: the `mammal` head imposes a broad bidirectional prior (`50–66%` paired, `184–228 bp` width, and `74–75%` even on prokaryotes), whereas the `invertebrate` head predicts sharper, predominantly unidirectional initiation (`16.9%` butterfly, `20.9%` sea urchin, `20.6%` lamprey, `37.0%` *Capsaspora*, `40.7%` *Nematostella*). Prokaryotic outgroups still trigger steep-step promoter calls (`~500–620 TREs/Mb`), flagging an important boundary condition for label-free non-eukaryotic use.
+
+### 7.3 Forensic Library-Spike Audit & Spike-Robust `estimate_library_size()`
+Investigating low `p >= 0.5` recall on `Xiao2019pervasive__hepg2_sictl` (`DefF1 0.3339` vs. `W200_F1 0.5278`) and `Elkon2015myc__u2os` revealed that **unclipped raw bigWig header sums (`bw_sum_data`) are vulnerable to non-adapter-mispriming single-base PCR jackpots and unmasked 45S rDNA clusters**:
+- **`Xiao2019pervasive__hepg2_sictl`** (marked `clean` by `kackle`): **31.0%** of all 39.6M genome reads lie in just 100 1-kb windows (`max1bp = 738,155` at `chrX:19.887 Mb` alone = 4.1% of the genome), inflating raw `library_size` by ~2×. Detailed forensic handoff filed in `docs/handoff_dbnascent_spike_qc.md`.
+- **`Elkon2015myc__u2os`**: `6.7%` in top-100 1-kb bins dominated by unmasked **45S rDNA on `chr21p11`** (`>2.0M` reads, `chr21 = 4.79%` of genome) + `chrM` (`2.35%`).
+- **Fix deployed in `src/chiaroscuro/predict_v2.py` (`estimate_library_size(..., robust=True)`)**: Fast (`~0.7–0.9 s` on `hg38`) deterministic 64 Mb stratified scan across non-mitochondrial chromosomes that winsorizes 1 kb bins above **`20 × p99`** (scale-invariant, capped at raw header sum).
+- **GPU A/B validation (`chr1–3`, 6 libraries)**: **5/6 improved, 1/6 bit-identical, 0 regressions** — `HepG2_Xiao` `DefF1 0.3391 → 0.3768 (+0.0377)`, `NELF-B 60m dTAG` `0.3976 → 0.4134 (+0.0158)`, `U2OS_GRO` `0.5318 → 0.5424 (+0.0106)`, clean `HepG2_Bouvy` bit-identical (`0.5655 / 0.6638 / 0.6387`), clean `A375_PRO` `0.5839 → 0.5853 (+0.0014)`. Covered by `test_estimate_library_size_spike_robust` (`170/170` tests passing).
+
+---
+
+## 8. Artifact & Checkpoint Index
 
 | Artifact / Directory | Description |
 | :--- | :--- |
@@ -157,6 +206,10 @@ From `data/bench_nonmammal_all.tsv` (full genomes) and `data/bench_invertebrate_
 | `data/bench_fg_unified_all.tsv` | Full-genome 31-condition unified benchmark (`uni_e3_mc`, `uni_e2_mam`, `pydreg`) |
 | `data/bench_unified_*.tsv` | Stage-6 unified `chr8/9`, held-out `chr2R`/`chrI`, and non-mammalian benchmarks |
 | `data/pints_beds_unified_fg/` | Full-genome PINTS-style `+/-` unidirectional TSS and divergent-pair BEDs (31 mammalian genomes) |
+| `scripts/external_eval/` | External validation & discovery suite (`fetch_geo_tracks.py`, `build_external_manifest.py`, `run_external_suite.py`, `slurm_external_suite.sh`, `summarize_external_results.py`, `ab_test_robust_libsize.py`) |
+| `data/external_eval_manifest.tsv` | Audited 67-row external validation & discovery manifest (zero training-condition overlap) |
+| `data/external_eval_results/` | Merged external suite results (`external_eval_summary.md`, `external_eval_{paired,discovery,pairs}.tsv`, and emitted per-sample TRE + PINTS `+/-` BEDs under `beds/`) |
+| `docs/handoff_dbnascent_spike_qc.md` | Forensic QC handoff for `dbnascent-reprocess` documenting `Xiao2019pervasive` single-bp jackpots and `Elkon2015myc` 45S rDNA pileups |
 | `models/pilot_s3ref_e2_mammal/best.torch` | Best verified mammal-only checkpoint (`1.67M` params) |
 | `models/pilot_unified_e2_mam/best.torch` | Unified mammal-only TRE + PINTS `+/-` checkpoint (`1.69M` params) |
 | `models/pilot_unified_e3_mc/best.torch` | Unified multi-clade (`mammal`/`invertebrate` heads) + PINTS `+/-` checkpoint (`2.40M` params) |

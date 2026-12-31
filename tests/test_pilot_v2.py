@@ -822,6 +822,66 @@ def test_unified_clade_heads_and_joint_stranded(tmp_path: Path):
             assert loaded.joint_stranded_heads is False
 
 
+def test_estimate_library_size_spike_robust(tmp_path: Path):
+    """Spike-robust library_size stays accurate on clean tracks, rejects 1-bp/chrM jackpots, and is scale-invariant."""
+    from chiaroscuro.predict_v2 import estimate_library_size
+
+    chrom_sizes = {"chr1": 2_000_000, "chrM": 16_500}
+    # 1,000 realistic 10-bp active sites distributed evenly across chr1 (~10 reads each = 100,000 nuclear reads)
+    pos_s = list(range(1_000, 1_999_000, 2_000))
+    pos_e = [p + 10 for p in pos_s]
+    pos_v = [10.0] * len(pos_s)
+    # Plus 500 minus-strand sites (~50,000 reads, stored negative)
+    neg_s = list(range(1_500, 1_999_500, 4_000))
+    neg_e = [p + 10 for p in neg_s]
+    neg_v = [-10.0] * len(neg_s)
+
+    clean_pl = tmp_path / "clean_pl.bw"
+    clean_mn = tmp_path / "clean_mn.bw"
+    write_intervals(str(clean_pl), chrom_sizes, {"chr1": (pos_s, pos_e, pos_v)})
+    write_intervals(str(clean_mn), chrom_sizes, {"chr1": (neg_s, neg_e, neg_v)})
+
+    expected = 100.0 * (len(pos_s) + len(neg_s))
+    raw_clean = estimate_library_size(clean_pl, clean_mn, robust=False)
+    rob_clean = estimate_library_size(clean_pl, clean_mn, robust=True)
+    assert abs(raw_clean - expected) < 1.0
+    assert abs(rob_clean - raw_clean) / raw_clean < 0.02
+
+    # Inject a massive single-bp PCR jackpot (400,000 reads) on chr1 + 200,000 reads on chrM
+    spiked_pl = tmp_path / "spiked_pl.bw"
+    spiked_mn = tmp_path / "spiked_mn.bw"
+    write_intervals(
+        str(spiked_pl),
+        chrom_sizes,
+        {
+            "chr1": (pos_s + [500_500], pos_e + [500_501], pos_v + [400_000.0]),
+            "chrM": ([1_000], [1_200], [1_000.0]),
+        },
+    )
+    write_intervals(str(spiked_mn), chrom_sizes, {"chr1": (neg_s, neg_e, neg_v)})
+
+    raw_spiked = estimate_library_size(spiked_pl, spiked_mn, robust=False)
+    rob_spiked = estimate_library_size(spiked_pl, spiked_mn, robust=True)
+    assert raw_spiked > 4.5 * raw_clean  # raw header sum blown up ~5x
+    assert abs(rob_spiked - raw_clean) / raw_clean < 0.05  # robust stays within 5% of true nuclear depth
+
+    # Scale invariance: multiplying counts by 7.5x scales robust estimate by exact 7.5x
+    scaled_pl = tmp_path / "scaled_pl.bw"
+    scaled_mn = tmp_path / "scaled_mn.bw"
+    write_intervals(
+        str(scaled_pl),
+        chrom_sizes,
+        {
+            "chr1": (pos_s + [500_500], pos_e + [500_501], [v * 7.5 for v in pos_v] + [400_000.0 * 7.5]),
+            "chrM": ([1_000], [1_200], [1_000.0 * 7.5]),
+        },
+    )
+    write_intervals(str(scaled_mn), chrom_sizes, {"chr1": (neg_s, neg_e, [v * 7.5 for v in neg_v])})
+    rob_scaled = estimate_library_size(scaled_pl, scaled_mn, robust=True)
+    assert abs(rob_scaled / rob_spiked - 7.5) < 1e-4
+
+
+
 
 
 
