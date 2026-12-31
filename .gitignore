@@ -1,11 +1,11 @@
 **/.DS_Store
 **/.vscode
 scripts/benchmark/*.txt
-predictions/
-data/
-logs/
-models/
-tmp/
+/predictions/
+/data/
+/logs/
+/models/
+/tmp/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
