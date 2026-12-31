@@ -16,12 +16,13 @@ sequencing data and outputs imputed TIRs.
 
 import argparse
 
-from cli.commands import cmd_fdr, cmd_peaks, cmd_pipeline, cmd_score
+from cli.commands import cmd_fdr, cmd_peaks, cmd_pipeline, cmd_score, cmd_v2
 
 _help = """
 The following commands are available:
-    pipeline / burninate      Run the full TROGDOR pipeline from raw data to peak calls
-    score / thatch            Score positions using a pre-trained TROGDOR model
+    v2 / burninate_v2         Run fast TROGDORv2 inference (TREs + PINTS-style +/- TSS & divergent BEDs)
+    pipeline / burninate      Run the full TROGDOR v1 pipeline from raw data to peak calls
+    score / thatch            Score positions using a pre-trained TROGDOR v1 model
     peaks / consummate_vs     Call peaks from scored positions
     fdr / fire_dragon         Calculate empirical FDR (requires ground truth peaks)
 """
@@ -407,11 +408,209 @@ def cli():
 
     # =============================================================================
 
-    _ALIASES = {"burninate", "thatch", "consummate_vs", "fire_dragon"}
+    # v2 (alias: burninate_v2)
+    parser_v2 = subparsers.add_parser(
+        "v2",
+        aliases=["burninate_v2"],
+        help="Run fast TROGDORv2 inference (unstranded TREs + PINTS-style +/- TSS & divergent BEDs)",
+    )
+    parser_v2.add_argument(
+        "-M",
+        "--model",
+        required=True,
+        type=str,
+        help="Path to a TROGDORv2 checkpoint (.torch with sibling config.json, or a bundled v2 .torch file).",
+    )
+    parser_v2.add_argument(
+        "--config",
+        default=None,
+        type=str,
+        help="Optional explicit path to config.json (auto-detected beside --model or embedded in bundled .torch).",
+    )
+    parser_v2.add_argument(
+        "-p",
+        "--pl_bigwig",
+        required=True,
+        type=str,
+        help="Plus-strand nascent RNA 3'-end coverage bigWig.",
+    )
+    parser_v2.add_argument(
+        "-m",
+        "--mn_bigwig",
+        required=True,
+        type=str,
+        help="Minus-strand nascent RNA 3'-end coverage bigWig.",
+    )
+    parser_v2.add_argument(
+        "-o",
+        "--output",
+        required=True,
+        type=str,
+        help="Output path prefix (writes <prefix>.tre.bed, <prefix>.tss_unidirectional.bed, <prefix>.tss_divergent.bed).",
+    )
+    parser_v2.add_argument(
+        "--clade",
+        default="mammal",
+        type=str,
+        help="Clade head for multi-clade models: 'mammal' (default; aliases: human, mouse) or 'invertebrate' (aliases: fly, worm, yeast, plant, nonmammal).",
+    )
+    parser_v2.add_argument(
+        "-d", "--device", default="cuda", type=str, help="PyTorch device (default: cuda)."
+    )
+    parser_v2.add_argument(
+        "--dtype",
+        choices=["auto", "bf16", "fp32"],
+        default="auto",
+        help="Inference precision (default: auto = bf16 on supported CUDA GPUs, else fp32).",
+    )
+    parser_v2.add_argument(
+        "--chunk_size",
+        type=int,
+        default=262144,
+        help="Sliding-window chunk length in bp (default: 262144).",
+    )
+    parser_v2.add_argument(
+        "--crop_size",
+        type=int,
+        default=196608,
+        help="Interior scored crop length in bp per chunk (default: 196608 -> 32768 bp seam-free margin each side).",
+    )
+    parser_v2.add_argument(
+        "--batch_size",
+        type=int,
+        default=8,
+        help="Chunks per GPU forward pass (default: 8). Reduce if OOM.",
+    )
+    parser_v2.add_argument(
+        "--chroms",
+        nargs="*",
+        default=None,
+        help="Optional chromosome whitelist (default: all shared chromosomes).",
+    )
+    parser_v2.add_argument(
+        "--min_chrom_len",
+        type=int,
+        default=0,
+        help="Skip contigs shorter than this length in bp (e.g. 100000).",
+    )
+    parser_v2.add_argument(
+        "--library_size",
+        type=float,
+        default=None,
+        help="Optional total read depth override (default: fast O(1) sum from bigWig headers).",
+    )
+    parser_v2.add_argument(
+        "-s",
+        "--threshold",
+        type=float,
+        default=0.5,
+        help="Calibrated probability threshold for TRE & +/- TSS peak calling (default: 0.5).",
+    )
+    parser_v2.add_argument(
+        "--min_dist_bp",
+        type=int,
+        default=160,
+        help="Minimum center-to-center NMS separation in bp (default: 160).",
+    )
+    parser_v2.add_argument(
+        "--smooth_bp",
+        type=int,
+        default=32,
+        help="Boxcar smoothing width in bp before peak detection (default: 32).",
+    )
+    parser_v2.add_argument(
+        "--boundary_frac",
+        type=float,
+        default=0.5,
+        help="Peak boundary height fraction relative to local maximum (default: 0.5).",
+    )
+    parser_v2.add_argument(
+        "--max_half_width_bp",
+        type=int,
+        default=None,
+        help="Optional cap on peak half-width expansion in bp.",
+    )
+    parser_v2.add_argument(
+        "--valley_merge_frac",
+        type=float,
+        default=1.0,
+        help="Merge adjacent peaks within 2*min_dist_bp if valley stays above this fraction (default: 1.0, disabled).",
+    )
+    parser_v2.add_argument(
+        "--max_divergent_dist_bp",
+        type=int,
+        default=300,
+        help="Maximum summit-to-summit NFR distance in bp for PINTS divergent pairs (default: 300).",
+    )
+    parser_v2.add_argument(
+        "--no_pints",
+        action="store_true",
+        help="Skip emitting PINTS-style +/- unidirectional and divergent-pair BEDs.",
+    )
+    parser_v2.add_argument(
+        "--save_bigwig",
+        action="store_true",
+        help="Also write <prefix>.tre.prob.bw probability bigWig.",
+    )
+    parser_v2.add_argument(
+        "--save_stranded_bigwigs",
+        action="store_true",
+        help="Also write <prefix>.plus.prob.bw and <prefix>.minus.prob.bw stranded probability bigWigs.",
+    )
+    parser_v2.add_argument(
+        "--bw_min_score",
+        type=float,
+        default=0.05,
+        help="Minimum probability written to optional bigWig outputs (default: 0.05).",
+    )
+    parser_v2.add_argument(
+        "--gzip",
+        action="store_true",
+        help="Compress output BED files with bgzip (or gzip if bgzip unavailable).",
+    )
+    parser_v2.add_argument(
+        "--compile",
+        dest="compile_model",
+        action="store_const",
+        const=True,
+        default="auto",
+        help="Explicitly enable static torch.compile() on CUDA (enabled by default on Volta+ GPUs with persistent cache + fused Triton CheriBlock1D).",
+    )
+    parser_v2.add_argument(
+        "--no_compile",
+        dest="compile_model",
+        action="store_const",
+        const=False,
+        help="Disable torch.compile() and run eager mode (still uses fused Triton CheriBlock1D on Volta+ CUDA).",
+    )
+    parser_v2.add_argument(
+        "--compile_cache_dir",
+        default=None,
+        type=str,
+        help="Persistent directory for PyTorch Inductor/Triton compile cache (default: $TORCHINDUCTOR_CACHE_DIR or ~/.cache/trogdor/torchinductor).",
+    )
+    parser_v2.add_argument(
+        "--no_skip_empty",
+        action="store_true",
+        help="Disable lossless all-zero desert chunk skipping.",
+    )
+    parser_v2.add_argument(
+        "--no_prefetch",
+        action="store_true",
+        help="Disable background chromosome bigWig prefetching.",
+    )
+    parser_v2.add_argument(
+        "-v", "--verbose", action="store_true", help="Print progress and summary stats."
+    )
+    parser_v2.set_defaults(func=cmd_v2)
+
+    # =============================================================================
+
+    _ALIASES = {"burninate", "thatch", "consummate_vs", "fire_dragon", "burninate_v2"}
     subparsers._choices_actions = [
         a for a in subparsers._choices_actions if a.dest not in _ALIASES
     ]
-    subparsers.metavar = "{pipeline,score,peaks,fdr}"
+    subparsers.metavar = "{pipeline,score,peaks,fdr,v2}"
 
     args = parser.parse_args()
     args.func(args)

@@ -29,6 +29,7 @@ from chiaroscuro.bigwig import (
 from chiaroscuro.data_transforms import normalization
 from chiaroscuro.peaks import call_peaks
 from chiaroscuro.predict import _select_chroms_to_score, predict_genome
+from chiaroscuro.predict_v2 import run_pipeline_v2
 from chiaroscuro.stats import compute_fdr, score_peaks, shuffle_peaks
 from chiaroscuro.utils import load_model, merge_intervals
 
@@ -605,3 +606,46 @@ def cmd_fdr(args):
         plt.tight_layout()
         fig.savefig(args.figure, dpi=150)
         print(f"Saved figure to {args.figure}")
+
+
+def cmd_v2(args):
+    """Run the ``v2`` subcommand: fast TROGDORv2 genome-wide TRE + PINTS (+/-) calling."""
+    summary = run_pipeline_v2(
+        checkpoint_path=args.model,
+        pl_bigwig=args.pl_bigwig,
+        mn_bigwig=args.mn_bigwig,
+        output_prefix=args.output,
+        config_path=args.config,
+        clade=args.clade,
+        chroms=args.chroms,
+        min_chrom_len=args.min_chrom_len,
+        library_size=args.library_size,
+        chunk_size=args.chunk_size,
+        crop_size=args.crop_size,
+        batch_size=args.batch_size,
+        device=args.device,
+        dtype=args.dtype,
+        threshold=args.threshold,
+        min_dist_bp=args.min_dist_bp,
+        smooth_bp=args.smooth_bp,
+        boundary_frac=args.boundary_frac,
+        max_half_width_bp=args.max_half_width_bp,
+        valley_merge_frac=args.valley_merge_frac,
+        max_divergent_dist_bp=args.max_divergent_dist_bp,
+        emit_pints=not args.no_pints,
+        save_bigwig=args.save_bigwig,
+        save_stranded_bigwigs=args.save_stranded_bigwigs,
+        bw_min_score=args.bw_min_score,
+        gzip_beds=args.gzip,
+        skip_empty=not args.no_skip_empty,
+        compile_model=args.compile_model,
+        compile_cache_dir=args.compile_cache_dir,
+        prefetch=not args.no_prefetch,
+        verbose=args.verbose,
+    )
+    if not args.verbose:
+        print(
+            f"TROGDORv2 done in {summary['elapsed_s']:.1f}s "
+            f"(TREs={summary['n_tre']:,}, +/-TSSs={summary['n_tss_plus'] + summary['n_tss_minus']:,}, "
+            f"div={summary['n_divergent']:,}) -> {summary['outputs']['tre_bed']}"
+        )
